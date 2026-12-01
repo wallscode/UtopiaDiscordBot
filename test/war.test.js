@@ -771,6 +771,63 @@ test('attack report file is written next to the war and kept out of the war list
   assert.equal(store.listWars().length, 1);
 });
 
+const { buildDragonReport, alignColumns } = require('../src/war/dragonReport');
+test('dragon report: columns start 3 spaces past the longest cell before them', () => {
+  assert.deepEqual(alignColumns([['Joker', 'GC: 1', 'Bushels: 2'], ['Sleepers', 'GC: 1,102,465', 'Bushels: 0']]), [
+    'Joker      GC: 1           Bushels: 2',
+    'Sleepers   GC: 1,102,465   Bushels: 0',
+  ]);
+});
+
+test('dragon report: donations by gold, attacks by points, every province listed', () => {
+  let n = 0;
+  const d = (province, fields) => ({ id: `d${n++}`, kind: 'dragon', province, goldDonated: 0, bushelsDonated: 0,
+    troopsSent: 0, pointsWeakened: 0, ...fields });
+  const events = [
+    d('Joker', { goldDonated: 5000, bushelsDonated: 200000 }),
+    d('Sleepers', { goldDonated: 300000 }),
+    d('joker ', { troopsSent: 900, pointsWeakened: 10000 }),
+    d('Sleepers', { troopsSent: 100, pointsWeakened: 2000, preWar: true }),
+    { id: 'x', kind: 'aid', sender: 'Joker', goldDonated: 999 },
+  ];
+  const war = { opponent: OPP, startDate: 'February 20 of YR2', endDate: 'April 21 of YR2', ended: true, events };
+  const text = buildDragonReport(war, { knownProvinces: ['Joker', 'Olko', 'Sleepers'] });
+  const flat = text.split('\n').map((l) => l.replace(/ +/g, ' '));
+  assert.deepEqual(flat, [
+    'Dragon Stats — War vs 6:7 (Feb 20 YR2 – Apr 21 YR2)',
+    'Full war.',
+    '',
+    'Gold Coins & Food Donated:',
+    '-'.repeat(40),
+    'Sleepers GC: 300,000 Bushels: 0',
+    'Joker GC: 5,000 Bushels: 200,000',
+    'Olko GC: 0 Bushels: 0',
+    'Total GC: 305,000 Bushels: 200,000',
+    '='.repeat(44),
+    'Troops Sent and Points Weakened:',
+    '-'.repeat(40),
+    'Joker Points: 10,000 Troops: 900',
+    'Sleepers Points: 2,000 Troops: 100',
+    'Olko Points: 0 Troops: 0',
+    'Total Points: 12,000 Troops: 1,000',
+  ]);
+  assert.match(buildDragonReport({ ...war, ended: false, endDate: null }), /^.*\(Feb 20 YR2 – ongoing\)\nWar so far\.\.\./);
+  assert.match(buildDragonReport({ ...war, events: [] }, { knownProvinces: ['Olko'] }),
+    /No dragon donations or attacks recorded for this war\.$/);
+});
+
+test('dragon report file is written next to the war and kept out of the war list', () => {
+  const { dir, store } = setup();
+  const c = clockAt('February 23 of YR2', dayStart('February 23 of YR2'), 30);
+  writeInbox(dir, warPayload({ ended: true, clock: c }));
+  store.processInbox(Date.parse(c.read_at));
+  const [war] = store.findWars(OPP);
+  const report = JSON.parse(fs.readFileSync(store.dragonReportFile(117, war.key), 'utf8'));
+  assert.equal(report.opponent, OPP);
+  assert.match(report.text, /^Dragon Stats — War vs 6:7/);
+  assert.equal(store.listWars().length, 1);
+});
+
 // ── aid and dragons in the war records ──────────────────────────────────
 
 const { parseAidMessage } = require('../src/parsers/aidParser');
@@ -837,6 +894,31 @@ test('a war ends at the tick that starts the post-war notice day', () => {
   const [war] = store.findWars(OPP);
   assert.equal(store.window(war).end, dayStart('February 23 of YR2'));
   assert.ok(!war.events.some((e) => e.messageId === 'late'));
+});
+
+test('troops sent at a dragon after the war ends are dropped once the end is known', () => {
+  const { dir, store, eventLog } = setup();
+  const dragon = (line, ms, id) => parseDragonLines(line, new Date(ms).toISOString())
+    .forEach((e, i) => eventLog.append('dragon', id, i, e));
+  const notice = dayStart('February 23 of YR2');
+  dragon(':dragon_face: __DRAGON__ Joker [jok#] sent __300__ troops and weakened dragon by __3,000__ points!',
+    notice - 2 * H, 'in-war');
+  // Still looks like it's running: everything so far is copied in, including
+  // troops sent after the post-war notice.
+  const open = clockAt('February 23 of YR2', notice, 10);
+  writeInbox(dir, warPayload({ ended: false, clock: open }));
+  dragon(':dragon_face: __DRAGON__ Joker [jok#] sent __4,000__ troops and weakened dragon by __50,000__ points!',
+    notice + 5 * 60000, 'after');
+  store.processInbox(notice + 10 * 60000);
+  let [war] = store.findWars(OPP);
+  assert.ok(war.events.some((e) => e.messageId === 'after'));
+  // The next news shows the war over: the late troops go.
+  const c = clockAt('February 24 of YR2', dayStart('February 24 of YR2'), 10);
+  writeInbox(dir, warPayload({ ended: true, clock: c }));
+  store.processInbox(Date.parse(c.read_at));
+  [war] = store.findWars(OPP);
+  assert.deepEqual(war.events.filter((e) => e.kind === 'dragon').map((e) => e.messageId), ['in-war']);
+  assert.equal(summarizeDragons([war]).totals.troopsSent, 300);
 });
 
 // ── /dragon-stats war:… ─────────────────────────────────────────────────

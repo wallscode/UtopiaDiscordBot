@@ -31,12 +31,15 @@ const { dayStartMs, gameDateAt, gameDateTicks, tickZeroFromClock, HOUR_MS } = re
 const { parseNewsAttack, detectOwnKingdom } = require('./newsParser');
 const { buildTmReport } = require('./tmReport');
 const { buildAttackReport } = require('./attackReport');
+const { buildDragonReport } = require('./dragonReport');
+const { getAll: getProvinces } = require('../handlers/provinceStore');
 
 // The forum reports saved next to each war's own <key>.json, one per post
 // Utopia-Automation keeps in the war's "War Report N:N" thread.
 const FORUM_REPORTS = [
   { suffix: '.tm-report.json', build: buildTmReport },
   { suffix: '.attack-report.json', build: buildAttackReport },
+  { suffix: '.dragon-report.json', build: (war) => buildDragonReport(war, { knownProvinces: getProvinces() }) },
 ];
 const isForumReportFile = (f) => FORUM_REPORTS.some((r) => f.endsWith(r.suffix));
 
@@ -129,6 +132,10 @@ class WarStore {
 
   attackReportFile(age, key) {
     return this.reportFile(age, key, '.attack-report.json');
+  }
+
+  dragonReportFile(age, key) {
+    return this.reportFile(age, key, '.dragon-report.json');
   }
 
   saveForumReports(war) {
@@ -243,6 +250,10 @@ class WarStore {
     if (war.closed || !this.eventLog) return 0;
     const { start, end } = this.window(war);
     if (start === null) return 0;
+    // Copied while the war still looked open, an event can land after the end
+    // the news later reveals (troops sent at a dragon after the post-war
+    // notice): drop those once the end is known.
+    if (end !== null) war.events = war.events.filter((e) => Date.parse(e.discordTime) < end);
     const have = new Set(war.events.map((e) => e.id));
     let added = 0;
     for (const e of this._warEvents(war, nowMs)) {
@@ -267,12 +278,13 @@ class WarStore {
   // of (say a channel was renamed, or Discord was unreachable) keeps the
   // war's existing events of that kind rather than losing them.
   rebuildEvents(war, nowMs = Date.now()) {
-    const { start } = this.window(war);
+    const { start, end } = this.window(war);
     if (start === null || !this.eventLog
         || start - DRAGON_LEAD_MS < this.eventLog.coverageStart(nowMs)) return false;
     const fresh = this._warEvents(war, nowMs);
     const freshKinds = new Set(fresh.map((e) => e.kind));
-    const kept = war.events.filter((e) => !freshKinds.has(e.kind));
+    const kept = war.events.filter((e) => !freshKinds.has(e.kind)
+      && (end === null || Date.parse(e.discordTime) < end));
     war.events = [...fresh, ...kept]
       .sort((a, b) => Date.parse(a.discordTime) - Date.parse(b.discordTime));
     war.eventsRebuiltAt = new Date(nowMs).toISOString();
