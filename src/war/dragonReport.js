@@ -6,29 +6,23 @@
 // enemy dragon (troops sent, points weakened). Every province of ours is
 // listed, zeros included, so it shows who hasn't helped yet.
 //
-//   Gold Coins & Food Donated — by gold, then bushels.
-//   Troops Sent and Points Weakened — by points weakened.
+//   Gold Coins & Food Donated — totals, then by gold, then bushels.
+//   Troops Sent & Points Weakened — totals, then by points weakened.
 //
-// Plain text, padded with regular spaces like the other reports: each column
-// starts a few characters past the longest entry before it, so the lines stay
-// as short as they can for phones. Utopia-Automation pastes runs of spaces as
-// &nbsp; so the forum doesn't collapse them. The first line is how it finds
-// this post again.
+// Numbers first, name last, like the Thief & Mage and Attacker reports:
+//
+//   1,608,689 gc ·  75,000 bu — Dumb and Dumber
+//     956,021 gc · 137,172 bu — The 5th Element
+//
+// The forum's font is proportional but its digits are all one width, so
+// padding the numbers in front (regular spaces, pasted as &nbsp; by
+// Utopia-Automation) keeps them in columns, and a name of any length at the
+// end can't push anything out of line. Rows stay short enough for phones; a
+// row that does wrap only drops the end of the name. The first line is how
+// Utopia-Automation finds this post again.
 
 const { shortGameDate } = require('./gameTime');
 
-const GAP = 3; // spaces between columns
-
-// Rows of cells joined so each column starts GAP spaces past the longest
-// cell before it. The last cell of a row is never padded.
-function alignColumns(rows) {
-  const widths = [];
-  for (const r of rows) {
-    r.slice(0, -1).forEach((cell, i) => { widths[i] = Math.max(widths[i] || 0, cell.length); });
-  }
-  return rows.map((r) => r.map((cell, i) => (i < r.length - 1
-    ? cell.padEnd(widths[i] + GAP) : cell)).join(''));
-}
 
 const HEADING = 'Dragon Stats';
 const FIELDS = ['goldDonated', 'bushelsDonated', 'troopsSent', 'pointsWeakened'];
@@ -63,8 +57,23 @@ function collect(war, knownProvinces) {
   return { rows, totals, events };
 }
 
-function section(title, rows, totalRow) {
-  return [title, '-'.repeat(40), ...alignColumns([...rows, totalRow])];
+// In the forum's font a space is about half a digit wide (3.9px vs 6.8px)
+// and about a comma wide (4.8px), so a number is padded to the widest in its
+// column with two spaces per missing digit and one per missing comma: within
+// about 1px a digit, where one space per character (padStart) drifts 3px.
+function padNumber(text, widest) {
+  const count = (t, re) => (t.match(re) || []).length;
+  const digits = count(widest, /\d/g) - count(text, /\d/g);
+  const commas = count(widest, /,/g) - count(text, /,/g);
+  return ' '.repeat(2 * digits + commas) + text;
+}
+
+// Rows of [first, second, name]: both numbers padded to their column's widest.
+function numberRows(rows) {
+  const widest = (i) => rows.map((r) => r[i]).reduce((a, b) => (b.length > a.length ? b : a), '');
+  const w0 = widest(0);
+  const w1 = widest(1);
+  return rows.map(([first, second, name]) => `${padNumber(first, w0)} · ${padNumber(second, w1)} — ${name}`);
 }
 
 // knownProvinces: our provinces' names (the bot's provinces.json), so ones
@@ -81,15 +90,16 @@ function buildDragonReport(war, { knownProvinces = [] } = {}) {
     || b.bushelsDonated - a.bushelsDonated || a.name.localeCompare(b.name));
   const byPoints = [...rows].sort((a, b) => b.pointsWeakened - a.pointsWeakened
     || b.troopsSent - a.troopsSent || a.name.localeCompare(b.name));
-  const donation = (name, p) => [name, `GC: ${num(p.goldDonated)}`, `Bushels: ${num(p.bushelsDonated)}`];
-  const attack = (name, p) => [name, `Points: ${num(p.pointsWeakened)}`, `Troops: ${num(p.troopsSent)}`];
+  const gc = (p) => `${num(p.goldDonated)} gc`;
+  const bu = (p) => `${num(p.bushelsDonated)} bu`;
+  const pts = (p) => `${num(p.pointsWeakened)} pts`;
+  const troops = (p) => `${num(p.troopsSent)} troops`;
 
-  lines.push('', ...section('Gold Coins & Food Donated:',
-    byGold.map((p) => donation(p.name, p)), donation('Total', totals)));
-  lines.push('='.repeat(44));
-  lines.push(...section('Troops Sent and Points Weakened:',
-    byPoints.map((p) => attack(p.name, p)), attack('Total', totals)));
+  lines.push('', `Gold Coins & Food Donated — ${num(totals.goldDonated)} gc · ${num(totals.bushelsDonated)} bushels`,
+    ...numberRows(byGold.map((p) => [gc(p), bu(p), p.name])));
+  lines.push('', `Troops Sent & Points Weakened — ${num(totals.pointsWeakened)} pts · ${num(totals.troopsSent)} troops`,
+    ...numberRows(byPoints.map((p) => [pts(p), troops(p), p.name])));
   return lines.join('\n');
 }
 
-module.exports = { buildDragonReport, alignColumns, warTitle, HEADING };
+module.exports = { buildDragonReport, warTitle, HEADING };

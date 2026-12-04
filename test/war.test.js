@@ -771,14 +771,7 @@ test('attack report file is written next to the war and kept out of the war list
   assert.equal(store.listWars().length, 1);
 });
 
-const { buildDragonReport, alignColumns } = require('../src/war/dragonReport');
-test('dragon report: columns start 3 spaces past the longest cell before them', () => {
-  assert.deepEqual(alignColumns([['Joker', 'GC: 1', 'Bushels: 2'], ['Sleepers', 'GC: 1,102,465', 'Bushels: 0']]), [
-    'Joker      GC: 1           Bushels: 2',
-    'Sleepers   GC: 1,102,465   Bushels: 0',
-  ]);
-});
-
+const { buildDragonReport } = require('../src/war/dragonReport');
 test('dragon report: donations by gold, attacks by points, every province listed', () => {
   let n = 0;
   const d = (province, fields) => ({ id: `d${n++}`, kind: 'dragon', province, goldDonated: 0, bushelsDonated: 0,
@@ -792,25 +785,22 @@ test('dragon report: donations by gold, attacks by points, every province listed
   ];
   const war = { opponent: OPP, startDate: 'February 20 of YR2', endDate: 'April 21 of YR2', ended: true, events };
   const text = buildDragonReport(war, { knownProvinces: ['Joker', 'Olko', 'Sleepers'] });
-  const flat = text.split('\n').map((l) => l.replace(/ +/g, ' '));
-  assert.deepEqual(flat, [
+  assert.equal(text, [
     'Dragon Stats — War vs 6:7 (Feb 20 YR2 – Apr 21 YR2)',
     'Full war.',
     '',
-    'Gold Coins & Food Donated:',
-    '-'.repeat(40),
-    'Sleepers GC: 300,000 Bushels: 0',
-    'Joker GC: 5,000 Bushels: 200,000',
-    'Olko GC: 0 Bushels: 0',
-    'Total GC: 305,000 Bushels: 200,000',
-    '='.repeat(44),
-    'Troops Sent and Points Weakened:',
-    '-'.repeat(40),
-    'Joker Points: 10,000 Troops: 900',
-    'Sleepers Points: 2,000 Troops: 100',
-    'Olko Points: 0 Troops: 0',
-    'Total Points: 12,000 Troops: 1,000',
-  ]);
+    'Gold Coins & Food Donated — 305,000 gc · 200,000 bushels',
+    // Two spaces per missing digit, one per missing comma: the forum's
+    // spaces are about half a digit wide.
+    '300,000 gc ·            0 bu — Sleepers',
+    '    5,000 gc · 200,000 bu — Joker',
+    '           0 gc ·            0 bu — Olko',
+    '',
+    'Troops Sent & Points Weakened — 12,000 pts · 1,000 troops',
+    '10,000 pts · 900 troops — Joker',
+    '  2,000 pts · 100 troops — Sleepers',
+    '         0 pts ·     0 troops — Olko',
+  ].join('\n'));
   assert.match(buildDragonReport({ ...war, ended: false, endDate: null }), /^.*\(Feb 20 YR2 – ongoing\)\nWar so far\.\.\./);
   assert.match(buildDragonReport({ ...war, events: [] }, { knownProvinces: ['Olko'] }),
     /No dragon donations or attacks recorded for this war\.$/);
