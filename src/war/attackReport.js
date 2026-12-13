@@ -21,7 +21,7 @@
 // lines up. The first line is how Utopia-Automation finds this post again.
 
 const { parseNewsAttack } = require('./newsParser');
-const { shortGameDate } = require('./gameTime');
+const { warSpan } = require('./gameTime');
 
 const HEADING = 'Attacker Report';
 const LAND_TYPES = new Set(['capture', 'conquest', 'ambush']);
@@ -31,8 +31,7 @@ const key = (name) => (name || '').trim().toLowerCase();
 const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 
 function warTitle(war) {
-  const end = war.ended && war.endDate ? shortGameDate(war.endDate) : 'ongoing';
-  return `${HEADING} — War vs ${war.opponent} (${shortGameDate(war.startDate)} – ${end})`;
+  return `${HEADING} — War vs ${war.opponent} (${warSpan(war)})`;
 }
 
 function emptyProvince(name) {

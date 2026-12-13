@@ -21,7 +21,7 @@
 // row that does wrap only drops the end of the name. The first line is how
 // Utopia-Automation finds this post again.
 
-const { shortGameDate } = require('./gameTime');
+const { warSpan } = require('./gameTime');
 
 
 const HEADING = 'Dragon Stats';
@@ -31,8 +31,7 @@ const num = (n) => Math.round(n).toLocaleString('en-US');
 const key = (name) => (name || '').trim().toLowerCase();
 
 function warTitle(war) {
-  const end = war.ended && war.endDate ? shortGameDate(war.endDate) : 'ongoing';
-  return `${HEADING} — War vs ${war.opponent} (${shortGameDate(war.startDate)} – ${end})`;
+  return `${HEADING} — War vs ${war.opponent} (${warSpan(war)})`;
 }
 
 function collect(war, knownProvinces) {
@@ -102,4 +101,4 @@ function buildDragonReport(war, { knownProvinces = [] } = {}) {
   return lines.join('\n');
 }
 
-module.exports = { buildDragonReport, warTitle, HEADING };
+module.exports = { buildDragonReport, warTitle, padNumber, HEADING };

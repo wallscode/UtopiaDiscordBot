@@ -271,6 +271,20 @@ function seedDiscord(log) {
   before.forEach((e, i) => log.append('espionage', 'm0', i, e));
 }
 
+// A war still running, whose latest news is from February 23 of YR2.
+const running = (war) => ({ ...war, ended: false, endDate: null,
+  news: [...(war.news || []), { gameDate: 'February 23 of YR2', text: '' }] });
+
+test('warSpan: start to end, or to the latest day the record holds while running', () => {
+  const { warSpan } = require('../src/war/gameTime');
+  const war = { startDate: 'February 20 of YR2', ended: false, endDate: null,
+    news: [{ gameDate: 'February 22 of YR2' }],
+    events: [{ gameDate: 'March 2 of YR2' }, { gameDate: 'February 21 of YR2' }, {}] };
+  assert.equal(warSpan(war), 'Feb 20 YR2 – Mar 2 YR2');
+  assert.equal(warSpan({ ...war, ended: true, endDate: 'March 5 of YR2' }), 'Feb 20 YR2 – Mar 5 YR2');
+  assert.equal(warSpan({ startDate: 'February 20 of YR2', ended: false }), 'Feb 20 YR2 – Feb 20 YR2');
+});
+
 function setup() {
   const dir = tmpDir();
   const ages = newAges(dir);
@@ -656,7 +670,7 @@ test('TM report: three top lists and the full report, enemy ops only', () => {
   assert.match(text, /1\. Thief A — 4 successful \(4 thievery, 0 spells\)\n   Lost 7 thieves\n   Thievery\n     3\/4 Rob the Vaults: 3,000 gc stolen\n     1\/1 Kidnap: 50 peasants kidnapped/);
   assert.match(text, /2\. Mage C — 3 successful \(0 thievery, 3 spells\)\n   Lost 3 wizards\n   Spells\n     2\/2 Meteor Showers: 16 days\n     1\/2 Fireball: 300 peasants killed\n   Mystic Vortex on kingdom-mates: 1 \(1 successful\)/);
   assert.doesNotMatch(text, /Spy D — \d+ successful/, 'intel-only provinces are not in the full report');
-  assert.match(buildTmReport({ ...war, ended: false, endDate: null }), /^.*\(Feb 20 YR2 – ongoing\)\nWar so far\.\.\./);
+  assert.match(buildTmReport(running(war)), /^.*\(Feb 20 YR2 – Feb 23 YR2\)\nWar so far\.\.\./);
 });
 
 test('TM report file is written next to the war and kept out of the war list', () => {
@@ -754,7 +768,7 @@ test('attack report: provinces by offense sent, every hit counts, razes and mass
     '   Bounces: 1',
     '   Hit by 6:7: 0 times, 0 acres lost',
   ].join('\n'));
-  assert.match(buildAttackReport({ ...war, ended: false, endDate: null }), /^.*\(Feb 20 YR2 – ongoing\)\nWar so far\.\.\./);
+  assert.match(buildAttackReport(running(war)), /^.*\(Feb 20 YR2 – Feb 23 YR2\)\nWar so far\.\.\./);
   assert.match(buildAttackReport({ ...war, events: [] }), /No attacks recorded for this war\.$/);
 });
 
@@ -801,7 +815,7 @@ test('dragon report: donations by gold, attacks by points, every province listed
     '  2,000 pts · 100 troops — Sleepers',
     '         0 pts ·     0 troops — Olko',
   ].join('\n'));
-  assert.match(buildDragonReport({ ...war, ended: false, endDate: null }), /^.*\(Feb 20 YR2 – ongoing\)\nWar so far\.\.\./);
+  assert.match(buildDragonReport(running(war)), /^.*\(Feb 20 YR2 – Feb 23 YR2\)\nWar so far\.\.\./);
   assert.match(buildDragonReport({ ...war, events: [] }, { knownProvinces: ['Olko'] }),
     /No dragon donations or attacks recorded for this war\.$/);
 });
@@ -815,6 +829,77 @@ test('dragon report file is written next to the war and kept out of the war list
   const report = JSON.parse(fs.readFileSync(store.dragonReportFile(117, war.key), 'utf8'));
   assert.equal(report.opponent, OPP);
   assert.match(report.text, /^Dragon Stats — War vs 6:7/);
+  assert.equal(store.listWars().length, 1);
+});
+
+// ── Aid Report (forum) ──────────────────────────────────────────────────
+
+const { buildAidReport } = require('../src/war/aidReport');
+
+test('aid report: totals across everyone, then the top 10 senders and receivers of each resource', () => {
+  const ship = (sender, receiver, resource, amount) => ({ kind: 'aid', sender, receiver, resource, amount });
+  const events = [
+    ship('Joker', 'Olko', 'gold', 300000), ship('joker', 'Olko', 'gold', 5000),
+    ship('Sleepers', 'Joker', 'gold', 1200000), ship('Olko', 'Sleepers', 'soldiers', 40),
+    ship('Joker', 'Sleepers', 'bushels', 50000), ship('Olko', 'Joker', 'acres', 9),
+    { kind: 'dragon', province: 'Joker', goldDonated: 1 },
+  ];
+  // Twelve runes senders: only the top 10 are listed, but all count in the total.
+  for (let i = 1; i <= 12; i++) events.push(ship(`P${String(i).padStart(2, '0')}`, 'Olko', 'runes', i * 1000));
+  const war = { opponent: '6:7', startDate: 'February 20 of YR2', ended: true, endDate: 'March 3 of YR2', events };
+  const text = buildAidReport(war);
+  assert.equal(text, [
+    'Aid Report — War vs 6:7 (Feb 20 YR2 – Mar 3 YR2)',
+    'Full war.',
+    '',
+    'Total aid sent — 1,505,000 gc · 40 soldiers · 78,000 runes · 50,000 bushels',
+    '',
+    'TOP 10 AID SENDERS',
+    '',
+    'Gold Coins',
+    '1,200,000 gc — Sleepers',
+    '   305,000 gc — Joker',
+    '',
+    'Soldiers',
+    '40 soldiers — Olko',
+    '',
+    'Runes',
+    '12,000 runes — P12', '11,000 runes — P11', '10,000 runes — P10',
+    '  9,000 runes — P09', '  8,000 runes — P08', '  7,000 runes — P07', '  6,000 runes — P06',
+    '  5,000 runes — P05', '  4,000 runes — P04', '  3,000 runes — P03',
+    '',
+    'Food',
+    '50,000 bushels — Joker',
+    '',
+    'TOP 10 AID RECEIVERS',
+    '',
+    'Gold Coins',
+    '1,200,000 gc — Joker',
+    '   305,000 gc — Olko',
+    '',
+    'Soldiers',
+    '40 soldiers — Sleepers',
+    '',
+    'Runes',
+    '78,000 runes — Olko',
+    '',
+    'Food',
+    '50,000 bushels — Sleepers',
+  ].join('\n'));
+
+  assert.match(buildAidReport({ ...war, ended: false, endDate: null, events: [] }),
+    /^Aid Report — War vs 6:7 \(Feb 20 YR2 – Feb 20 YR2\)\nWar so far\.\.\.\n\nNo aid sent during this war\.$/);
+});
+
+test('aid report file is written next to the war', () => {
+  const { dir, store } = setup();
+  const c = clockAt('February 23 of YR2', dayStart('February 23 of YR2'), 30);
+  writeInbox(dir, warPayload({ ended: true, clock: c }));
+  store.processInbox(Date.parse(c.read_at));
+  const [war] = store.findWars(OPP);
+  const report = JSON.parse(fs.readFileSync(store.aidReportFile(117, war.key), 'utf8'));
+  assert.equal(report.opponent, OPP);
+  assert.match(report.text, /^Aid Report — War vs 6:7/);
   assert.equal(store.listWars().length, 1);
 });
 
@@ -833,6 +918,46 @@ test('aid and dragon lines parse with line numbers', () => {
     + ':dragon_face: __DRAGON__ Joker [jok#] sent __1,200__ troops and weakened dragon by __9,876__ points!', 't');
   assert.deepEqual(dragons.map((e) => [e.type, e.province, e.goldDonated, e.troopsSent, e.pointsWeakened, e.line]),
     [['donation', 'Olko', 75000, 0, 0, 0], ['attack', 'Joker', 0, 1200, 9876, 1]]);
+});
+
+test('an aid shipment of several resources is one event per resource', () => {
+  const aid = parseAidMessage(':moneybag: Joker [jok#] sent __50,000 gold coins and 100 soldiers__ to Olko [olko]\n'
+    + ':moneybag: Olko [olk#] sent __222 explore pool acres __ to Joker [joker]\n'
+    + ':moneybag: Joker [jok#] sent __1,000 gold coins, 2,000 bushels, 3,000 runes, 40 soldiers and 5 explore pool acres__ to Sleepers [sleepers]', 't');
+  assert.deepEqual(aid.map((e) => [e.receiver, e.resource, e.amount, e.line, e.part]), [
+    ['Olko', 'gold', 50000, 0, undefined], ['Olko', 'soldiers', 100, 0, 1],
+    ['Joker', 'acres', 222, 1, undefined],
+    ['Sleepers', 'gold', 1000, 2, undefined], ['Sleepers', 'bushels', 2000, 2, 1], ['Sleepers', 'runes', 3000, 2, 2],
+    ['Sleepers', 'soldiers', 40, 2, 3], ['Sleepers', 'acres', 5, 2, 4]]);
+  for (const goods of ['1 gold coins, 2 bushels, and 3 runes', '1 gold coins and 2 bushels and 3 runes']) {
+    assert.deepEqual(parseAidMessage(`:moneybag: Joker [jok#] sent __${goods}__ to Olko [olko]`, 't')
+      .map((e) => [e.resource, e.amount, e.line]), [['gold', 1, 0], ['bushels', 2, 0], ['runes', 3, 0]], goods);
+  }
+  // Each one is kept in the log, under its own id.
+  const eventLog = new EventLog({ dataDir: tmpDir() });
+  const at = new Date().toISOString();
+  const added = parseAidMessage(':moneybag: Joker [jok#] sent __50,000 gold coins and 100 soldiers__ to Olko [olko]', at)
+    .filter((e, i) => eventLog.append('aid', 'm1', i, e)).length;
+  assert.equal(added, 2);
+  assert.deepEqual([...eventLog.ids].sort(), ['aid:m1:L0', 'aid:m1:L0.1']);
+});
+
+test('aid saved whole-phrase in wars older than the log is split on rebuild', () => {
+  const { dir, store } = setup();
+  const c = clockAt('February 24 of YR2', dayStart('February 24 of YR2'), 10);
+  writeInbox(dir, warPayload({ ended: true, clock: c }));
+  store.processInbox(Date.parse(c.read_at));
+  let [war] = store.findWars(OPP);
+  const t = new Date(dayStart('February 21 of YR2')).toISOString();
+  war.events.push({ id: 'aid:old:L0', kind: 'aid', messageId: 'old', discordTime: t, sender: 'Joker',
+    receiver: 'Olko', resource: 'gold coins and 17,312 runes', amount: 14322, line: 0 });
+  fs.writeFileSync(store.warFile(117, war.key), JSON.stringify(war));
+
+  assert.equal(store.rebuildAll(Date.parse(c.read_at) + 40 * 24 * H).length, 1);
+  [war] = store.findWars(OPP);
+  assert.deepEqual(war.events.filter((e) => e.messageId === 'old').map((e) => [e.id, e.resource, e.amount]),
+    [['aid:old:L0', 'gold', 14322], ['aid:old:L0.1', 'runes', 17312]]);
+  assert.equal(store.rebuildAll(Date.parse(c.read_at) + 40 * 24 * H).length, 0, 'once only');
 });
 
 test('war records carry aid and dragon events in their window, summarized per province', () => {
@@ -857,11 +982,11 @@ test('war records carry aid and dragon events in their window, summarized per pr
   assert.ok(war.events.every((e) => e.gameDate));
 
   const aid = summarizeAid([war], { knownProvinces: ['Joker', 'Olko'] });
-  assert.deepEqual(aid.provinces.get('joker').sent, { gold: 300000, bushels: 0, runes: 0, soldiers: 0 });
-  assert.deepEqual(aid.provinces.get('joker').received, { gold: 0, bushels: 0, runes: 0, soldiers: 2000 });
+  assert.deepEqual(aid.provinces.get('joker').sent, { gold: 300000, bushels: 0, runes: 0, soldiers: 0, acres: 0 });
+  assert.deepEqual(aid.provinces.get('joker').received, { gold: 0, bushels: 0, runes: 0, soldiers: 2000, acres: 0 });
   assert.equal(aid.provinces.get('olko').received.gold, 300000);
   assert.equal(aid.provinces.get('olko').shipmentsSent, 1);
-  assert.deepEqual(aid.totals, { gold: 300000, bushels: 0, runes: 0, soldiers: 2000 });
+  assert.deepEqual(aid.totals, { gold: 300000, bushels: 0, runes: 0, soldiers: 2000, acres: 0 });
 
   const dragons = summarizeDragons([war]);
   assert.deepEqual({ ...dragons.provinces.get('olko') }, { name: 'Olko', goldDonated: 75000, bushelsDonated: 20000, troopsSent: 0, pointsWeakened: 0 });

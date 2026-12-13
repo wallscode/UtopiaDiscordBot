@@ -217,7 +217,7 @@ function opsByCategory(p) {
 
 // ── Aid and dragons ────────────────────────────────────────────────────
 
-const AID_RESOURCES = ['gold', 'bushels', 'runes', 'soldiers'];
+const AID_RESOURCES = ['gold', 'bushels', 'runes', 'soldiers', 'acres'];
 const emptyAid = () => Object.fromEntries(AID_RESOURCES.map((r) => [r, 0]));
 
 // Per province: aid sent and received during the wars, by resource, with

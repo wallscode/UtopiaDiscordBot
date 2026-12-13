@@ -14,7 +14,7 @@
 // The first line is how Utopia-Automation finds this post again to update it.
 
 const { classify, CATEGORY, KIND } = require('../parsers/missionTypes');
-const { shortGameDate } = require('./gameTime');
+const { warSpan } = require('./gameTime');
 
 const TOP = 10;
 const HEADING = 'Thief & Mage Report';
@@ -41,8 +41,7 @@ function impact(meta, total) {
 }
 
 function warTitle(war) {
-  const end = war.ended && war.endDate ? shortGameDate(war.endDate) : 'ongoing';
-  return `${HEADING} — War vs ${war.opponent} (${shortGameDate(war.startDate)} – ${end})`;
+  return `${HEADING} — War vs ${war.opponent} (${warSpan(war)})`;
 }
 
 // Per province: every op type on the enemy, with attempts, successes, impact.

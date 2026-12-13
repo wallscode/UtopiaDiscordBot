@@ -15,6 +15,9 @@
 // it is cleared at load and the startup backfill reads it in again. The same
 // goes for a parser fix that changes what old events should have said:
 //   3 — recaptures no longer also parse as captures (landsCapt was set too).
+//   4 — an aid shipment of two resources ("50,000 gold coins and 100
+//       soldiers") is one event per resource, not one with the whole phrase
+//       as its resource.
 
 const fs = require('fs');
 const path = require('path');
@@ -22,7 +25,7 @@ const { DEFAULT_DATA_DIR } = require('./jsonFile');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FILE_RE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
 
 class EventLog {
   constructor({ dataDir = DEFAULT_DATA_DIR, retentionDays = 14 } = {}) {
@@ -52,12 +55,14 @@ class EventLog {
     return this.ids.size;
   }
 
-  // kind: 'attack' | 'espionage' | 'selfspell'. The event's `line` (its line
-  // number in the message, set by the parsers) identifies it; `index`, its
-  // position among the parsed events, is only a fallback.
+  // kind: 'attack' | 'espionage' | 'selfspell' | 'aid' | 'dragon'. The
+  // event's `line` (its line number in the message, set by the parsers)
+  // identifies it; `index`, its position among the parsed events, is only a
+  // fallback. A line that holds several events (an aid shipment of two
+  // resources) numbers the later ones with `part`.
   append(kind, messageId, index, event, seenAt = new Date().toISOString()) {
     if (!this.loaded) this.load();
-    const id = `${kind}:${messageId}:L${event.line ?? index}`;
+    const id = `${kind}:${messageId}:L${event.line ?? index}${event.part ? `.${event.part}` : ''}`;
     if (this.ids.has(id)) return false;
     const { timestamp, ...fields } = event;
     const record = { id, kind, messageId, discordTime: timestamp, seenAt, ...fields };

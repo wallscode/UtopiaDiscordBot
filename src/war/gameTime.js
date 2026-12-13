@@ -51,6 +51,22 @@ function gameDateTicks(str) {
   return d ? toTicks(d) : null;
 }
 
+// "Apr 18 YR5 – Mar 8 YR6": a war's start to its end, or while it's running
+// to the latest game day the record holds (its last news item or Discord
+// event), like the Kingdom News Report's range.
+function warSpan(war) {
+  let end = war.ended && war.endDate ? war.endDate : null;
+  if (!end) {
+    let latest = null;
+    for (const item of [...(war.news || []), ...(war.events || [])]) {
+      const t = gameDateTicks(item.gameDate);
+      if (t !== null && (latest === null || t > latest.t)) latest = { t, date: item.gameDate };
+    }
+    end = latest ? latest.date : war.startDate;
+  }
+  return `${shortGameDate(war.startDate)} – ${shortGameDate(end)}`;
+}
+
 // Real time (ms) that tick 0 of the age began, from one Throne clock reading:
 // { game_date, minutes_to_next_tick, read_at }. Returns null if unusable.
 // Ticks land on the hour, so the day's start is rounded to the nearest hour;
@@ -84,6 +100,6 @@ function gameDateAt(ms, tickZeroMs) {
 
 module.exports = {
   MONTHS, MONTH_LABELS, DAYS_PER_MONTH, TICKS_PER_YEAR, HOUR_MS,
-  parseGameDate, toTicks, fromTicks, formatGameDate, shortGameDate, gameDateTicks,
+  parseGameDate, toTicks, fromTicks, formatGameDate, shortGameDate, gameDateTicks, warSpan,
   tickZeroFromClock, dayStartMs, gameDateAt,
 };

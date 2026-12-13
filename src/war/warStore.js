@@ -32,7 +32,9 @@ const { parseNewsAttack, detectOwnKingdom } = require('./newsParser');
 const { buildTmReport } = require('./tmReport');
 const { buildAttackReport } = require('./attackReport');
 const { buildDragonReport } = require('./dragonReport');
+const { buildAidReport } = require('./aidReport');
 const { getAll: getProvinces } = require('../handlers/provinceStore');
+const { parseGoods } = require('../parsers/aidParser');
 
 // The forum reports saved next to each war's own <key>.json, one per post
 // Utopia-Automation keeps in the war's "War Report N:N" thread.
@@ -40,6 +42,7 @@ const FORUM_REPORTS = [
   { suffix: '.tm-report.json', build: buildTmReport },
   { suffix: '.attack-report.json', build: buildAttackReport },
   { suffix: '.dragon-report.json', build: (war) => buildDragonReport(war, { knownProvinces: getProvinces() }) },
+  { suffix: '.aid-report.json', build: buildAidReport },
 ];
 const isForumReportFile = (f) => FORUM_REPORTS.some((r) => f.endsWith(r.suffix));
 
@@ -49,6 +52,25 @@ const OPPONENT_RE = /^\d{1,2}:\d{1,2}$/;
 
 function warKey(opponent, startDate) {
   return `${opponent.replace(':', '-')}_${startDate.replace(/\s+/g, '-')}`;
+}
+
+// Aid events saved before the parser split two-resource shipments carry the
+// whole phrase as their resource ("gold coins and 100 soldiers", with the
+// gold as the amount). Splits them as the parser now does, for wars too old
+// to be rebuilt from Discord. Returns how many it split.
+function repairAid(war) {
+  let repaired = 0;
+  war.events = (war.events || []).flatMap((e) => {
+    if (e.kind !== 'aid' || !/ and /.test(e.resource || '')) return [e];
+    const goods = parseGoods(`${e.amount} ${e.resource}`);
+    if (!goods) return [e];
+    repaired++;
+    return goods.map(({ resource, amount }, part) => {
+      const { part: _old, ...rest } = e;
+      return part ? { ...rest, id: `${e.id}.${part}`, resource, amount, part } : { ...rest, resource, amount };
+    });
+  });
+  return repaired;
 }
 
 class WarStore {
@@ -136,6 +158,10 @@ class WarStore {
 
   dragonReportFile(age, key) {
     return this.reportFile(age, key, '.dragon-report.json');
+  }
+
+  aidReportFile(age, key) {
+    return this.reportFile(age, key, '.aid-report.json');
   }
 
   saveForumReports(war) {
@@ -291,11 +317,12 @@ class WarStore {
     return true;
   }
 
+  // Wars older than the log are left as they are, apart from repairAid.
   rebuildAll(nowMs = Date.now()) {
     const rebuilt = [];
     for (const war of this.listWars()) {
       const before = war.events.length;
-      if (!this.rebuildEvents(war, nowMs)) continue;
+      if (!this.rebuildEvents(war, nowMs) && !repairAid(war)) continue;
       this.saveWar(war);
       rebuilt.push({ key: war.key, before, after: war.events.length });
     }
